@@ -76,6 +76,9 @@ void readGpsTask(void* pvParameters) {
 		static char s_line[128];
 		static size_t s_lineLen = 0;
 		static char s_lastSentence[128] = {0};
+		// 最后一条 GSV（卫星视野清单）原文：GSV 的字段 3 = 视野内卫星总数，
+		// 后面的四元组还带每颗卫星的载噪比(C/N0)——判断"天线到底能不能看见天空"全靠它。
+		static char s_lastGsv[160] = {0};
 		static uint32_t s_sentences = 0;
 		
 		while (g_gpsSerial.available() > 0) {
@@ -89,6 +92,9 @@ void readGpsTask(void* pvParameters) {
 				s_sentences++;
 				s_line[s_lineLen] = 0;
 				memcpy(s_lastSentence, s_line, s_lineLen + 1);
+				if (strstr(s_lastSentence, "GSV") != nullptr) {
+					memcpy(s_lastGsv, s_lastSentence, s_lineLen + 1);
+				}
 				if (!strncmp(s_lastSentence, "$PAIR", 5)) {
 					// 模块对 PAIR 指令的应答（PAIR001=ACK），单独打出来便于确认指令是否生效
 					ESP_LOGI(TAG, "gps: module reply %s", s_lastSentence);
@@ -122,14 +128,28 @@ void readGpsTask(void* pvParameters) {
 			s_lastStatusMs = millis();
 			// chars=收到字节数 / pass=校验和通过的语句数 / fail=校验失败的语句数
 			// （pass>0 说明波特率与接线都对，只是还没锁星；pass==0 且 chars>0 说明数据是乱码）
-			ESP_LOGI(TAG, "gps: sats=%u fix=%u hdop=%u chars=%lu pass=%lu fail=%lu sent=%lu",
+			// 从最后一条 GSV 里数「视野内卫星数」（第 3 个逗号后的数字）
+			unsigned int inView = 0;
+			if (s_lastGsv[0] != 0) {
+				int commas = 0;
+				for (const char* p = s_lastGsv; *p != 0; ++p) {
+					if (*p == ',' && ++commas == 3) {
+						inView = static_cast<unsigned int>(strtoul(p + 1, nullptr, 10));
+						break;
+					}
+				}
+			}
+			ESP_LOGI(TAG, "gps: sats=%u fix=%u hdop=%u inview=%u chars=%lu pass=%lu fail=%lu sent=%lu",
 			         static_cast<unsigned>(g_gps.satellites.isValid() ? g_gps.satellites.value() : 0),
 			         static_cast<unsigned>(g_gps.location.isValid() ? 1 : 0),
 			         static_cast<unsigned>(g_gps.hdop.isValid() ? g_gps.hdop.value() : 0),
+			         inView,
 			         static_cast<unsigned long>(g_gps.charsProcessed()),
 			         static_cast<unsigned long>(g_gps.passedChecksum()),
 			         static_cast<unsigned long>(g_gps.failedChecksum()),
 			         static_cast<unsigned long>(s_sentences));
+			// 同时把最后一条 GSV 原文打出来：看不清天空时它会是空的或卫星数=0
+			ESP_LOGI(TAG, "gps: last GSV = %s", s_lastGsv[0] != 0 ? s_lastGsv : "(none)");
 		}
 
 		vTaskDelay(pdMS_TO_TICKS(1));

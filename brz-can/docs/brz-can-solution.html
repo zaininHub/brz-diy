@@ -79,7 +79,7 @@
 <span class="tag">LC76G GPS 10Hz</span>
 <span class="tag">RaceChrono DIY BLE</span>
 <span class="tag">GR86 / BRZ ZD8</span><br>
-版本 v2.6 · 2026-12-05 · 取代旧方案 brz-can-pulse-solution.html（ASL ESP32-CAN-X2 版） · 固件仓库：本目录（GitHub: zaininHub/brz-diy） · <b>当前进度：固件已烧录，等待 GPS 接线</b>
+版本 v2.7 · 2026-12-06 · 取代旧方案 brz-can-pulse-solution.html（ASL ESP32-CAN-X2 版） · 固件仓库：本目录（GitHub: zaininHub/brz-diy） · <b>当前进度：GPS 台架链路已通（户外锁星 20 颗 / 10 Hz），待压 T 桥上车</b>
 </p>
 
 <!-- ============ 1 ============ -->
@@ -91,17 +91,17 @@ GPS 卫星 → LC76G → UART@115200 → TinyGPSPlus → BLE notify → RaceChro
 </div>
 
 <div class="panel ok">
-<b>当前进度（2026-12-05）</b>
+<b>当前进度（2026-12-06）</b>
 <table>
 <tr><th style="width:22%">环节</th><th style="width:14%">状态</th><th>说明</th></tr>
 <tr><td>固件移植 + 编译</td><td class="ok">✅ 完成</td><td>esp32 3.3.12 全量编译 666 KB / 31%，两套 BLE 栈都验证过</td></tr>
 <tr><td>BLE → RaceChrono 连通</td><td class="ok">✅ 完成</td><td>三能力（CAN / GPS / Monitor）特征值 0x0001–0x0006 全齐，App 三勾全开可稳定连接并推流（CAN 数据已实测）</td></tr>
 <tr><td>台架自检（不接硬件）</td><td class="ok">✅ 完成</td><td>广播 / 连接 / notify 推流 / 日志系统 / GPS 与机油自动识别，全部通过</td></tr>
-<tr><td>GPS 接线</td><td><b>⏳ 待做</b></td><td>物料已到齐（4 根公对公杜邦线 + IPEX 含天线），接线后上电验 NMEA</td></tr>
+<tr><td>GPS 接线 + 锁星</td><td class="ok">✅ 完成</td><td>4 根线（VCC→3V3 / GND→GND / TX→GPIO2 / RX→GPIO1）接好即识别；户外实测 <b>17–20 颗、HDOP 0.67–1.14、10 Hz</b>，时间/经纬度/速度正常（详见 §7 测试 2）</td></tr>
 <tr><td>T 桥压接</td><td><b>⏳ 待做</b></td><td>TE 公/母端子各 10、TXL 线四色 32m、SN-01BM 压线钳已到货</td></tr>
 <tr><td>上车实测</td><td><b>⏳ 未开始</b></td><td>依赖上两步</td></tr>
 </table>
-<b>下一步（照做即可）</b>：① GPS 4 根线接好 → 上电 → 串口应出现 <code>GPS module detected</code>；② 拿到户外/窗边等锁星 → RaceChrono 里看 GPS 有没有数据；③ 压 T 桥 20 个端子 → 万用表做通断与 60Ω 验证。
+<b>下一步（照做即可）</b>：① 压 ASC T 桥 20 个端子 → 万用表做通断与 60Ω 验证（§2.3）；② 上车接 ASC → RaceChrono 看 CAN 全通道；③ GPS 走线到前挡下沿，户外复测一次锁星。
 </div>
 <p><b>为什么改用微雪两件套</b>（对旧方案 ASL ESP32-CAN-X2 + SkyTraq 扩展板）：</p>
 <table>
@@ -298,11 +298,24 @@ I (440) gps_task: Start reading GPS</pre></li>
 <li><b>预期</b>：列表出现 <code>Jackies BRZ</code>（<code>rc_ble.h</code> 的 <code>kDeviceName</code>），广播含服务 <code>0x1FF8</code>；连上后 6 个特征值都带 0x2901 名称描述符。</li>
 <li><b>失败排查</b>：搜不到 → 回看串口有无 <code>RaceChrono BLE ready</code>；有日志无广播 → 手机蓝牙开关重置再扫。</li>
 </ul>
-<h3>测试 2：GPS 定位</h3>
+<h3>测试 2：GPS 定位（2026-12-06 实测通过）</h3>
 <ul>
-<li><b>操作</b>：按 2.2 的电气对照表用 4 根公对公杜邦线接好（<b>模块 TX→GPIO2、模块 RX→GPIO1，交叉</b>），天线面朝天空贴窗玻璃或放窗外窗台。</li>
-<li><b>预期</b>：冷启动 30s–2min；nRF Connect 连上设备 → 展开 service 0x1FF8 → 点击 0x0003 的 ↓（Read/Notify）→ 前 3 字节开始变化、byte4-11（经纬度）出现非 0x7FFFFFFF 值。</li>
-<li><b>失败排查</b>：长期无定位 → 天线面必须朝天、别贴金属；串口临时加日志（见 §14）确认 NMEA 在进来。</li>
+<li><b>操作</b>：按 2.2 电气对照表接 4 根线（<b>模块 TX→GPIO2、模块 RX→GPIO1</b>），天线面朝天，<b>拿到户外开阔处</b>（窗边/室内基本无效）。</li>
+<li><b>预期</b>：USB 上电 1 秒内串口出现 <code>GPS module detected (NMEA data received)</code>；户外 30–60 秒锁星。每 10 秒一条诊断日志：</li>
+</ul>
+<pre>I (100305) gps_task: gps: sats=18 fix=1 hdop=109 inview=14 chars=791701 pass=13382 fail=2 sent=13382
+I (100305) gps_task: gps: last GSV = $GPGSV,4,3,14,31,08,121,25,26,08,073,28,01,03,175,37,30,02,310,18,1*64</pre>
+<table>
+<tr><th style="width:18%">日志字段</th><th>含义</th><th style="width:30%">怎么判</th></tr>
+<tr><td><code>pass</code> / <code>fail</code></td><td>NMEA 校验通过 / 失败语句数</td><td>pass 持续涨、fail≈0 → 接线/波特率/供电全对</td></tr>
+<tr><td><code>sent</code></td><td>已解析语句数</td><td>每 10 秒 +1200 = 10 Hz 生效（每周期 12 句）</td></tr>
+<tr><td><code>inview</code></td><td>GSV 视野内卫星数</td><td>=0 → 没有射频信号（换户外/查天线）；&gt;0 但 fix=0 → 信号还太弱</td></tr>
+<tr><td><code>sats</code> / <code>fix</code></td><td>参与定位卫星数 / 是否已解算</td><td>≥4 且 fix=1 = 锁星成功</td></tr>
+<tr><td><code>hdop</code></td><td>水平精度因子 ×100</td><td>&lt;200（即 HDOP 2.0）算好；越小越准</td></tr>
+</table>
+<ul>
+<li><b>实测三档（同一套硬件）</b>：室内桌面 <code>inview=0</code> → 窗边隔玻璃 <code>inview=2</code> → <b>户外 <code>inview=14</code>、<code>sats=17–20</code>、<code>fix=1</code>、HDOP 0.67–1.14</b>，GPS 时间与坐标全部正常。</li>
+<li><b>失败排查</b>：① 先看 <code>inview</code>——0 就是没射频，别怀疑固件；② U.FL 插头必须压下听到“咔”，SMA 头核对中心针（<b>RP-SMA 反极性混用</b>＝螺纹能拧上但中心不接触，症状正是“接好了零卫星”）；③ 天线必须是 1575.42 MHz <b>有源</b> GNSS 天线，Wi-Fi/4G 天线看着一样但收不到；④ 模块带 3.3 V LDO，用主板 3V3 供电时芯片实得 ~3.1 V，RF 增益打折，弱信号时可改接 5 V 排针。</li>
 </ul>
 <h3>测试 3：RaceChrono 蓝牙连接</h3>
 <ul>
@@ -445,6 +458,7 @@ I (440) gps_task: Start reading GPS</pre></li>
 
 <h3 style="margin-top:2em">变更记录</h3>
 <ul style="color:#8b949e;font-size:14px">
+<li><b>v2.7 · 2026-12-06</b>：GPS 台架链路打通并写入实测（户外 17–20 颗 / HDOP 0.67–1.14 / 10 Hz）；§7 测试 2 重写为「日志字段判读表 + 三档视野实测 + 失败排查」；修「上电即发 PAIR 配置被模块吞掉」的 10 Hz 时机坑</li>
 <li><b>v2.6 · 2026-12-05</b>：新增「当前进度」面板与 §2.5 采购记账（累计 ¥383 = 硬件 ¥205 + 散件 ¥178）；§2.3 按 <b>8 针实测</b>重写（上排 1/3/4、下排 9/11/12/15/16，双排均左起），补 T 桥做法、免焊做法 A、剥线 3.5–4mm 铁律、压线钳选型（四芯开口端子钳，不可用管型钳）；排错补 6 行</li>
 <li><b>v2.5 · 2026-12-04</b>：跨方案口径收口——设备名全文统一 <code>Jackies BRZ</code>（原 §3/§4/§9 残留 BRZ CAN Pulse）；机油传感器「默认 1」纠正为 <b>默认 0</b> 且引脚澄清为本板 GPIO8/9（35/36 是上游 ASL 板）；补「主板无 5V 输出」红线与屏侧 DC-DC 出处；display 子方案版本号对齐 v1.3</li>
 <li><b>v2.4 · 2026-12-04</b>：GPS 实物接线纠正（8P 母座 → 需 4 根公对公杜邦线，非"直插"）；设备名改为 <code>Jackies BRZ</code>；补 NimBLE-Arduino 2.x 安装要求；补 T 桥/取电材料与压接要点（README §2.2–2.4）</li>
@@ -452,7 +466,7 @@ I (440) gps_task: Start reading GPS</pre></li>
 <li><b>v2.2 · 2026-12-01</b>：CAN 引脚纠正 GPIO15/16；GPS 方向纠正；ASCII 架构图</li>
 <li><b>v2.1 · 2026-11-30</b>：从 ASL ESP32-CAN-X2 方案整体迁移到微雪两件套</li>
 </ul>
-<p class="sub" style="margin-top:3em">文档版本 <b>v2.6</b> · 2026-12-05 更新（进度面板 / 采购记账 / ASC 8 针实测 / 免焊做法） · 固件 GPL-3.0 · 方案书随仓库更新</p>
+<p class="sub" style="margin-top:3em">文档版本 <b>v2.7</b> · 2026-12-06 更新（GPS 台架实测 / 日志判读表 / 10 Hz 时机坑） · 固件 GPL-3.0 · 方案书随仓库更新</p>
 </main>
 </div>
 </body>
