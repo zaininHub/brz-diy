@@ -21,6 +21,7 @@
 #include "gps_tasks.h"
 
 #include <cstdlib>
+#include <cstring>
 
 #include "gps.h"
 #include "rc_ble.h"
@@ -71,12 +72,27 @@ void readGpsTask(void* pvParameters) {
 	// 任务主体：永不退出的循环(FreeRTOS 任务函数不允许 return)。
 		bool sentenceCompleted = false;
 		bool receivedAnyByte = false;
+		// NMEA 原始行镜像（仅用于诊断日志：看清模块到底在发什么、每秒几条）
+		static char s_line[128];
+		static size_t s_lineLen = 0;
+		static char s_lastSentence[128] = {0};
+		static uint32_t s_sentences = 0;
 		
 		while (g_gpsSerial.available() > 0) {
 		// 只要有字节就一口气读完，把缓冲区里攒的数据全部处理掉。
-			if (g_gps.encode(static_cast<char>(g_gpsSerial.read()))) {
+			const char c = static_cast<char>(g_gpsSerial.read());
+			if (c == '$') { s_lineLen = 0; }
+			if (s_lineLen < sizeof(s_line) - 1) { s_line[s_lineLen++] = c; }
+			if (g_gps.encode(c)) {
 			// 逐字节喂给解析器；返回 true=恰好凑完一条完整 NMEA 语句。
 				sentenceCompleted = true;
+				s_sentences++;
+				s_line[s_lineLen] = 0;
+				memcpy(s_lastSentence, s_line, s_lineLen + 1);
+				if (!strncmp(s_lastSentence, "$PAIR", 5)) {
+					// 模块对 PAIR 指令的应答（PAIR001=ACK），单独打出来便于确认指令是否生效
+					ESP_LOGI(TAG, "gps: module reply %s", s_lastSentence);
+				}
 			}
 			receivedAnyByte = true;
 		}
@@ -93,6 +109,28 @@ void readGpsTask(void* pvParameters) {
 		// 模块接入检测②：开机 10 秒仍无任何字节 → 判定未接模块，打一条提示
 		// 日志(只打一次)，固件继续按“仅 CAN”模式正常运行。
 		gpsPollModulePresence();
+		// 模块真正开始吐 NMEA 后，才下发「五星座 + 10Hz」配置——上电瞬间发会被吞掉。
+		static bool s_cfgApplied = false;
+		if (receivedAnyByte && !s_cfgApplied) {
+			s_cfgApplied = true;
+			gpsApplyModuleConfig();
+		}
+		// 每 10 秒打一次「卫星/定位」状态：区分「只是有字节」和「NMEA 真的能解析」。
+		// sats=可见卫星数，fix=1 表示已有定位解，hdop=水平精度因子(×100)。
+		static uint32_t s_lastStatusMs = 0;
+		if (millis() - s_lastStatusMs >= 10000) {
+			s_lastStatusMs = millis();
+			// chars=收到字节数 / pass=校验和通过的语句数 / fail=校验失败的语句数
+			// （pass>0 说明波特率与接线都对，只是还没锁星；pass==0 且 chars>0 说明数据是乱码）
+			ESP_LOGI(TAG, "gps: sats=%u fix=%u hdop=%u chars=%lu pass=%lu fail=%lu sent=%lu",
+			         static_cast<unsigned>(g_gps.satellites.isValid() ? g_gps.satellites.value() : 0),
+			         static_cast<unsigned>(g_gps.location.isValid() ? 1 : 0),
+			         static_cast<unsigned>(g_gps.hdop.isValid() ? g_gps.hdop.value() : 0),
+			         static_cast<unsigned long>(g_gps.charsProcessed()),
+			         static_cast<unsigned long>(g_gps.passedChecksum()),
+			         static_cast<unsigned long>(g_gps.failedChecksum()),
+			         static_cast<unsigned long>(s_sentences));
+		}
 
 		vTaskDelay(pdMS_TO_TICKS(1));
 		// 休眠约 1 毫秒再循环：既不空转烧 CPU，又能跟上 10Hz 的数据流。

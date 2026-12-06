@@ -166,6 +166,17 @@ bool initGps() {
 	delay(100);
 	// 等 100 毫秒，给模块留出上电稳定的时间。
 
+	ESP_LOGI(TAG, "LC76G UART ready (115200 baud), config applied when module talks");
+	// 配置命令不在这里发：见 gpsApplyModuleConfig() 的说明。
+	return true;
+}
+
+void gpsApplyModuleConfig() {
+	// 为什么不在 initGps() 里发：2026-12-06 台架实测——上电 100ms 就发 $PAIR050,100，
+	// 模块会回 ACK($PAIR001,050,1) 但内部仍是 1Hz(查询 $PAIR051 得到 1000)；
+	// 等模块真正开始吐 NMEA(即已启动完成)后再发，才真正生效(查询得到 100)。
+	// 所以由 gps_tasks 在收到第一个字节时调用本函数。
+
 	// Constellations: GPS, GLONASS, Galileo, BeiDou, QZSS on; NavIC off.
 	sendPairCommand("PAIR066,1,1,1,1,1,0");
 	// 五个 1 依次打开 GPS/GLONASS/Galileo/BeiDou/QZSS，末尾的 0 关闭 NavIC(印度区域系统)。
@@ -176,7 +187,7 @@ bool initGps() {
 	// 100=输出间隔 100 毫秒，即 10Hz(每秒 10 次定位)。
 	delay(50);
 
-	ESP_LOGI(TAG, "LC76G GPS ready (115200 baud, %u Hz)", GPS_UPDATE_RATE_HZ);
-	// %u 是“打印无符号整数”的占位符，这里代入 GPS_UPDATE_RATE_HZ(=10)。
-	return true;
+	// 查询当前速率，验证是否真的生效(应答形如 $PAIR051,100*13 = 100ms)。
+	sendPairCommand("PAIR051");
+	ESP_LOGI(TAG, "LC76G config applied (5 constellations, %u Hz)", GPS_UPDATE_RATE_HZ);
 }

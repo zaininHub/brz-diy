@@ -484,11 +484,27 @@ ASC 口上能拿到绝大部分赛道数据，但**出厂就缺两帧**（社区
 3. 打开 **串口监视器**，波特率 **115200**，按板上 **RST** 复位。应看到：
    ```
    I (xxx) can_bus: CAN ready (listen-only, 500 kbit/s, TX=15 RX=16)
-   I (xxx) gps: LC76G GPS ready (115200 baud, 10 Hz)
+   I (xxx) gps: LC76G UART ready (115200 baud), config applied when module talks
    I (xxx) rc_ble: RaceChrono BLE ready
-   I (xxx) can_task: Start reading CAN bus
+   D (xxx) NimBLEServer: Characteristic registered: 0x0001 ... 0x0006
    I (xxx) gps_task: Start reading GPS
+   I (xxx) gps: GPS module detected (NMEA data received)
+   I (xxx) gps: GPS command: $PAIR066,1,1,1,1,1,0*3B
+   I (xxx) gps: GPS command: $PAIR050,100*22
+   I (xxx) gps: GPS command: $PAIR051*3E
+   I (xxx) gps_task: gps: module reply $PAIR051,100*23
+   I (xxx) gps: LC76G config applied (5 constellations, 10 Hz)
    ```
+   最后一行 `$PAIR051,100` = 模块确认**100 ms 间隔（10 Hz）**已生效。
+   然后每 10 秒会打一条状态行：
+   ```
+   I (xxx) gps_task: gps: sats=0 fix=0 hdop=9999 chars=100050 pass=2928 fail=0 sent=2928
+   ```
+   `chars/pass/fail` = 收到字节数 / 校验通过的语句 / 校验失败；`sent` 每 10 秒约 1200（=10 Hz × 约 12 句）。
+   **室内 `sats=0 fix=0` 是正常的**（没有天空视野）；到户外 `sats` 会涨、`fix` 变 1。
+
+   > 配置时机：`$PAIR050,100` 必须等模块开始吐 NMEA 后再发。上电 100 ms 就发虽然会收到 ACK，
+   > 但实测查询 `$PAIR051` 仍是 `1000`（1 Hz）——所以固件改成"收到第一个字节时应用配置"。
 
 ## 五、台架测试（不上车，5 分钟）
 
